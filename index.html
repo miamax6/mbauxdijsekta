@@ -15,7 +15,7 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12181d;--sf:#1b242b;--ink:#e8eef2;--mu:#98a6b1;--ln:#2a353e;--in:#151d23;--track:#26313a;--pos:#5fc59f;--neg:#e58a7e;--ac:#7db3c8;--ac2:#5f97ad;--ca:#d9834f;--cat:#e79a6a;--cb:#e6d078;--cbt:#e6d078;--onb:#2a2000;--shadow:0 4px 16px rgba(0,0,0,.35)}}
 :root[data-theme=dark]{--bg:#12181d;--sf:#1b242b;--ink:#e8eef2;--mu:#98a6b1;--ln:#2a353e;--in:#151d23;--track:#26313a;--pos:#5fc59f;--neg:#e58a7e;--ac:#7db3c8;--ac2:#5f97ad;--ca:#d9834f;--cat:#e79a6a;--cb:#e6d078;--cbt:#e6d078;--onb:#2a2000;--shadow:0 4px 16px rgba(0,0,0,.35)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-.topr{display:flex;align-items:center;gap:8px}.topl{display:flex;align-items:center;gap:10px;min-width:0}.mxh{width:34px;height:34px;flex:none;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--ink)}.mxh .ic{width:18px;height:18px}.thm{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--mu);cursor:pointer}.thm .ic{width:17px;height:17px}.thm:active{transform:scale(.92)}
+.topr{display:flex;align-items:center;gap:8px}.mxh{flex:none;display:inline-grid;place-items:center;padding:4px;margin-left:2px;background:none;border:0}.mxh img{display:block;width:30px;height:30px}.thm{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--mu);cursor:pointer}.thm .ic{width:17px;height:17px}.thm:active{transform:scale(.92)}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Avenir Next","Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 #app{max-width:680px;margin:0 auto}
@@ -1311,7 +1311,7 @@ function render() {
   hideTip();
   const hadSheet = !!document.querySelector('.sheet');                // une fenêtre est déjà ouverte : on la redessine sans la ré-animer (sinon elle clignote)
   document.getElementById('app').innerHTML = `
-  <header class="top"><div class="topl">${FROM_MX ? `<a class="mxh" href="/maxiskapp/" aria-label="Revenir à MaxiskApp" title="MaxiskApp">${ico('home')}</a>` : ''}<h1>${title}</h1></div><div class="topr">${view === 'reglages' ? themeBtn() : ''}<span id="syncpill" class="pill off"></span></div></header>
+  <header class="top"><h1>${title}</h1><div class="topr">${view === 'reglages' ? themeBtn() : ''}<span id="syncpill" class="pill off"></span>${FROM_MX ? `<a class="mxh" href="/maxiskapp/" aria-label="Revenir à MaxiskApp" title="Revenir à MaxiskApp"><img src="/maxiskapp/icon-48.png" alt="" width="30" height="30"></a>` : ''}</div></header>
   <main class="${fresh ? 'anim' : ''}">${layoutMain(fn())}</main>
   <nav class="nav">${TABS.map(([k, e, l]) => `<button class="tab ${view === k ? 'on' : ''}" data-go="${k}"><span class="te">${ico(e)}</span><span>${l}</span></button>`).join('')}
     <button class="tab plus ${['achats', 'garanties', 'simu', 'reglages'].includes(view) ? 'on' : ''}" data-more><span class="te">${ico('dots')}</span><span>Plus</span></button>
