@@ -15,7 +15,7 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12181d;--sf:#1b242b;--ink:#e8eef2;--mu:#98a6b1;--ln:#2a353e;--in:#151d23;--track:#26313a;--pos:#5fc59f;--neg:#e58a7e;--ac:#7db3c8;--ac2:#5f97ad;--ca:#d9834f;--cat:#e79a6a;--cb:#e6d078;--cbt:#e6d078;--onb:#2a2000;--shadow:0 4px 16px rgba(0,0,0,.35)}}
 :root[data-theme=dark]{--bg:#12181d;--sf:#1b242b;--ink:#e8eef2;--mu:#98a6b1;--ln:#2a353e;--in:#151d23;--track:#26313a;--pos:#5fc59f;--neg:#e58a7e;--ac:#7db3c8;--ac2:#5f97ad;--ca:#d9834f;--cat:#e79a6a;--cb:#e6d078;--cbt:#e6d078;--onb:#2a2000;--shadow:0 4px 16px rgba(0,0,0,.35)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-.topr{display:flex;align-items:center;gap:8px}.thm{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--mu);cursor:pointer}.thm .ic{width:17px;height:17px}.thm:active{transform:scale(.92)}
+.topr{display:flex;align-items:center;gap:8px}.topl{display:flex;align-items:center;gap:10px;min-width:0}.mxh{width:34px;height:34px;flex:none;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--ink)}.mxh .ic{width:18px;height:18px}.thm{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:50%;border:1px solid var(--ln);background:var(--sf);color:var(--mu);cursor:pointer}.thm .ic{width:17px;height:17px}.thm:active{transform:scale(.92)}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Avenir Next","Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 #app{max-width:680px;margin:0 auto}
@@ -663,6 +663,8 @@ let dlg = null, shareEnc = true, shareCode = '';
 let ef = LS.get('cc.ef') === 'b' ? 'b' : 'a', showSecrets = false, pf = LS.get('cc.pf') === 'b' ? 'b' : 'a';
 let CRYPTO = JSON.parse(LS.get('cc.crypto') || 'null') || {};
 const PAL = ['#3f7691', '#5a9a86', '#7b8fbf', '#8a7ba6', '#9bb06a', '#6b8a9a', '#b58b6e', '#4d6a8c'];
+/* Venu depuis MaxiskApp (même onglet) : bouton maison pour y revenir */
+const FROM_MX = (() => { try { return sessionStorage.getItem('maxisk.from') === '1'; } catch (e) { return false; } })();
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -1309,7 +1311,7 @@ function render() {
   hideTip();
   const hadSheet = !!document.querySelector('.sheet');                // une fenêtre est déjà ouverte : on la redessine sans la ré-animer (sinon elle clignote)
   document.getElementById('app').innerHTML = `
-  <header class="top"><h1>${title}</h1><div class="topr">${view === 'reglages' ? themeBtn() : ''}<span id="syncpill" class="pill off"></span></div></header>
+  <header class="top"><div class="topl">${FROM_MX ? `<a class="mxh" href="/maxiskapp/" aria-label="Revenir à MaxiskApp" title="MaxiskApp">${ico('home')}</a>` : ''}<h1>${title}</h1></div><div class="topr">${view === 'reglages' ? themeBtn() : ''}<span id="syncpill" class="pill off"></span></div></header>
   <main class="${fresh ? 'anim' : ''}">${layoutMain(fn())}</main>
   <nav class="nav">${TABS.map(([k, e, l]) => `<button class="tab ${view === k ? 'on' : ''}" data-go="${k}"><span class="te">${ico(e)}</span><span>${l}</span></button>`).join('')}
     <button class="tab plus ${['achats', 'garanties', 'simu', 'reglages'].includes(view) ? 'on' : ''}" data-more><span class="te">${ico('dots')}</span><span>Plus</span></button>
