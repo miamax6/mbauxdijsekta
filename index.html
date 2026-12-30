@@ -1379,7 +1379,7 @@ function render() {
   <nav class="nav">${TABS.map(([k, e, l]) => `<button class="tab ${view === k ? 'on' : ''}" data-go="${k}"><span class="te">${ico(e)}</span><span>${l}</span></button>`).join('')}
     <button class="tab plus ${['achats', 'garanties', 'simu', 'reglages'].includes(view) ? 'on' : ''}" data-more><span class="te">${ico('dots')}</span><span>Plus</span></button>
     ${EXTRA.map(([k, e, l]) => `<button class="tab extra ${view === k ? 'on' : ''}" data-go="${k}"><span class="te">${ico(e)}</span><span>${l}</span></button>`).join('')}</nav>
-  ${moreOpen ? `<div class="sheet" data-close><div class="sheetin more"><div class="grab"></div><button data-go="achats">${ico('bag')}Achats et ventes</button><button data-go="garanties">${ico('shield')}Garanties</button><button data-go="simu">${ico('home')}Emprunt</button><button data-go="reglages">${ico('sliders')}Réglages</button></div></div>` : ''}
+  ${moreOpen ? `<div class="sheet" data-close><div class="sheetin more"><div class="grab"></div>${EXTRA.map(([k, e, l]) => `<button data-go="${k}">${ico(e)}${l}</button>`).join('')}</div></div>` : ''}
   ${sheetHtml()}<div id="toast" role="status"></div>`;
   if (hadSheet) document.querySelectorAll('.sheet').forEach(s => s.classList.add('still'));
   paintPill(document.getElementById('syncpill'));
@@ -1436,7 +1436,7 @@ window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: t
 let CTG_OPEN = LS.get('cc.ctg') === '1';
 let LIVE_ERR = {}, CHG = JSON.parse(LS.get('cc.chg') || '{}'), RELAY_POLL_MS = 2000, LAST_LIVE = 0, LIVE_MSG = '';
 const setLiveMsg = t => { LIVE_MSG = t; document.querySelectorAll('[data-live]').forEach(e => { e.textContent = t; }); };
-const APP_BUILD = '30122026-b';
+const APP_BUILD = '30122026-c';
 const errTxt = e => (e && e.message === 'Failed to fetch') ? 'connexion refusée par le navigateur (accès bloqué ou service hors ligne)' : (e && e.message) || 'échec';
 const allActifs = () => Object.values(S.placements).flatMap(p => Array.isArray(p) ? [] : (p.actifs || []));
 const allIsins = () => [...new Set(allActifs().map(a => a.isin).filter(Boolean))];
