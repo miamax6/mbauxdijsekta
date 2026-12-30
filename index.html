@@ -1164,11 +1164,10 @@ function vAnnexes() {
   return `${seg}<section class="hero small" ${hideAttrs()}>${eyeIcon()}<small>Gagné, frais déduits · ${nm(P)}</small><div class="big">${eur(annSum(all), 2)}</div>
     ${all.length ? `<div class="hchips"><span>Revenus ${eur(annSum(revs), 2)}</span>${dated.length ? `<span>depuis ${dated[dated.length - 1]}</span>` : ''}</div>` : ''}</section>
   ${all.length ? `<div class="cats ann" style="--n:${cards.length}">${cards.join('')}</div>` : ''}
-  ${all.length ? `<div class="addw">${toggle}${addPill('data-add="annexes.lignes"', 'Ligne')}</div>` : ''}
+  ${all.length ? `<div class="addw">${addPill('data-add="annexes.lignes"', 'Ligne')}</div>` : ''}
   ${dated.length > 1 ? sec('Net par année', vbars([...dated].reverse().map(y => ({ l: y, v: annSum(all.filter(x => annYear(x.l) === y)), go: 'an' + y }))), '', 'enter', 'Touche une année pour voir son détail. Les lignes sans date n\'y sont pas comptées.') : ''}
   ${projets.length ? sec('Par projet ou groupe', annBars(projets), '', 'enter', 'Revenus moins frais portant le même nom. Touche un nom pour le changer sur toutes ses lignes d\'un coup.') : ''}
-  ${sec('Historique', hist || empty, all.length ? '' : addPill('data-add="annexes.lignes"', 'Ligne'), 'enter')}
-  ${toggle && !all.length ? `<div class="addw">${toggle}</div>` : ''}`;
+  <div>${sec('Historique', hist || empty, all.length ? '' : addPill('data-add="annexes.lignes"', 'Ligne'), 'enter')}${toggle ? `<div class="addw" style="margin-top:14px">${toggle}</div>` : ''}</div>`;
 }
 
 function vSimu() {
@@ -1459,7 +1458,7 @@ window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: t
 let CTG_OPEN = LS.get('cc.ctg') === '1';
 let LIVE_ERR = {}, CHG = JSON.parse(LS.get('cc.chg') || '{}'), RELAY_POLL_MS = 2000, LAST_LIVE = 0, LIVE_MSG = '';
 const setLiveMsg = t => { LIVE_MSG = t; document.querySelectorAll('[data-live]').forEach(e => { e.textContent = t; }); };
-const APP_BUILD = '30122026-e';
+const APP_BUILD = '30122026-f';
 const errTxt = e => (e && e.message === 'Failed to fetch') ? 'connexion refusée par le navigateur (accès bloqué ou service hors ligne)' : (e && e.message) || 'échec';
 const allActifs = () => Object.values(S.placements).flatMap(p => Array.isArray(p) ? [] : (p.actifs || []));
 const allIsins = () => [...new Set(allActifs().map(a => a.isin).filter(Boolean))];
