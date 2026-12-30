@@ -356,6 +356,7 @@ const EMPTY_STATE = () => ({
     ordreCours: { a: [], b: [] }
   },
   garanties: [],
+  annexes: { b: false, lignes: [] },
   salaires: [], quotidien: [], loisirs: [], vacances: [], virements: [], comptes: [],
   interets: { annees: [new Date().getFullYear()], lignes: [] },
   placements: {
@@ -660,7 +661,7 @@ function commit() { R = recalc(); if (!(editing && editing.draft)) { meta.dirty 
 
 /* ---------- Petits composants ---------- */
 let dlg = null, shareEnc = true, shareCode = '';
-let ef = LS.get('cc.ef') === 'b' ? 'b' : 'a', showSecrets = false, pf = LS.get('cc.pf') === 'b' ? 'b' : 'a';
+let ef = LS.get('cc.ef') === 'b' ? 'b' : 'a', showSecrets = false, pf = LS.get('cc.pf') === 'b' ? 'b' : 'a', an = LS.get('cc.an') === 'b' ? 'b' : 'a';
 let CRYPTO = JSON.parse(LS.get('cc.crypto') || 'null') || {};
 const PAL = ['#3f7691', '#5a9a86', '#7b8fbf', '#8a7ba6', '#9bb06a', '#6b8a9a', '#b58b6e', '#4d6a8c'];
 /* Venu depuis MaxiskApp (même onglet) : bouton maison pour y revenir */
@@ -688,6 +689,7 @@ const ICONS = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.1A10.4 10.4 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 7.6C3.9 9.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.4 4.6-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   shield: '<path d="M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
   dot: '<circle cx="12" cy="12" r="3"/>'
@@ -1098,6 +1100,37 @@ function vAchats() {
     ${sec('Solde par année', vbars(bars), addPill('data-addyearachat', 'Année'), 'enter achats-top')}${blocks}`;
 }
 
+/* ---------- Revenus annexes (musique…) : suivi à part, hors budget et impôt ---------- */
+const ANN_TYPES = [['concert', 'Concert (cachet)'], ['droits', 'Droits d\'auteur'], ['autre', 'Autre revenu'], ['frais', 'Frais']];
+const annSigned = l => (l.type === 'frais' ? -1 : 1) * num(l.montant);
+const annYear = l => (!l.noDate && /^\d{4}/.test(l.date || '')) ? l.date.slice(0, 4) : '';
+const annMonth = l => annYear(l) ? MOIS_C[(+l.date.slice(5, 7) || 1) - 1] + ' ' + l.date.slice(0, 4) : 'sans date';
+const annGroup = l => l.type === 'concert' ? 'Concerts' : l.type === 'droits' ? 'Droits' + (l.org ? ' ' + l.org : '') : l.type === 'frais' ? 'Frais' : 'Autres revenus';
+function vAnnexes() {
+  const A = S.annexes, B = !!A.b, P = B ? an : 'a';
+  const seg = B ? `<div class="seg pers" role="tablist"><button class="a ${P === 'a' ? 'on' : ''}" data-an="a">${esc(N('a'))}</button><button class="b ${P === 'b' ? 'on' : ''}" data-an="b">${esc(N('b'))}</button></div>` : '';
+  const all = A.lignes.map((l, i) => ({ l, i })).filter(x => (x.l.who || 'a') === P);
+  const rev = sum(all.filter(x => x.l.type !== 'frais'), x => num(x.l.montant)), fr = sum(all.filter(x => x.l.type === 'frais'), x => num(x.l.montant)), net = rev - fr;
+  const years = [...new Set(all.map(x => annYear(x.l)).filter(Boolean))].sort();
+  const byYear = years.map(y => ({ y, v: sum(all.filter(x => annYear(x.l) === y), x => annSigned(x.l)) }));
+  const undated = all.filter(x => !annYear(x.l));
+  const groups = {}; all.forEach(x => { const g = annGroup(x.l); groups[g] = (groups[g] || 0) + annSigned(x.l); });
+  const tags = {}; all.forEach(x => { if (x.l.tag) tags[x.l.tag] = (tags[x.l.tag] || 0) + annSigned(x.l); });
+  const line = ({ l, i }) => row(`annexes.lignes.${i}`, l.type === 'frais' ? 'receipt' : l.type === 'droits' ? 'coins' : 'music', l.label || l.org || ANN_TYPES.find(t => t[0] === l.type)[1], esc([annMonth(l), l.type === 'droits' && l.org ? '' : (l.org || ''), l.tag || ''].filter(Boolean).join(' · ')), (l.type === 'frais' ? '− ' : '+') + eur(num(l.montant), 2), l.type === 'frais' ? '' : 'pos');
+  const cmp = (a, b) => (b.l.date || '').localeCompare(a.l.date || '') || b.i - a.i;
+  const blocks = [...years].reverse().map(y => { const it = all.filter(x => annYear(x.l) === y).sort(cmp); return sec(y, it.map(line).join(''), eur(sum(it, x => annSigned(x.l)), 2)); }).join('')
+    + (undated.length ? sec('Sans date', undated.map(line).join(''), eur(sum(undated, x => annSigned(x.l)), 2)) : '');
+  const imp = !all.length ? `<div class="btnrow"><label class="btn">Importer un fichier<input type="file" accept="application/json,.json" data-annimp hidden></label></div><p class="hint">Ou ajoute tes lignes une à une avec le bouton +.</p>` : '';
+  const act = !B ? `<div class="btnrow"><button class="btn" data-act="annb">Activer pour ${esc(N('b'))}</button></div>` : '';
+  return `${seg}<section class="hero small" ${hideAttrs()}>${eyeIcon()}<small>Net des revenus annexes · ${nm(P)}</small><div class="big">${eur(net, 2)}</div>
+    <div class="hchips"><span>Revenus ${eur(rev, 2)}</span><span>Frais − ${eur(fr, 2)}</span></div></section>
+  ${all.length ? sec('Par type', hbars(Object.entries(groups).map(([l, v]) => ({ l, v }))), '', 'enter') : ''}
+  ${byYear.length > 1 ? sec('Net par année', vbars(byYear.map(d => ({ l: d.y, v: d.v }))), '', 'enter') : ''}
+  ${Object.keys(tags).length ? sec('Par projet ou groupe', Object.entries(tags).map(([t, v]) => kv(esc(t), eur(v, 2), sign(v))).join(''), '', 'enter', 'Net par étiquette : revenus moins frais portant le même nom.') : ''}
+  ${sec('Historique', imp, addPill('data-add="annexes.lignes"', 'Ligne'), 'enter')}
+  ${blocks}${act}`;
+}
+
 function vSimu() {
   const sm = S.settings.simu, ls = R.simu.lignes;
   const bars = ls.map(l => ({ l: pc(l.taux, 1), v: l.capital, c: 'linear-gradient(var(--ac),#7fa8bb)' }));
@@ -1223,6 +1256,7 @@ function specFor(path) {
     const key = m[1], p = S.placements[key], lotCost = key === 'ctoA' || !Array.isArray(p.virements), pru = (Array.isArray(p.virements) && key !== 'ctoA') || p.fondsEuros;
     return { title: 'Actif', f: [['nom', 'text', 'Nom'], ['isin', 'text', 'Code ISIN'], ...(pru ? [['pru', 'num', 'Prix de revient unitaire (PRU) (€)']] : [])], lots: true, lotCost, note: 'Le cours actuel est récupéré automatiquement à partir du code ISIN : rien à saisir.' };
   }
+  if (/^annexes\.lignes\.\d+$/.test(path)) return { title: 'Revenu ou frais', f: [['type', 'sel', 'Type', ANN_TYPES.map(([k, l]) => [k, l])], ['date', 'month', 'Mois (approximatif)'], ['noDate', 'chk', 'Date inconnue'], ['label', 'text', 'Lieu ou libellé'], ['org', 'text', 'Organisme (SACEM, Spedidam…)'], ['tag', 'text', 'Projet ou groupe (ex : Album)'], ['montant', 'num', 'Montant (€), toujours positif']], note: 'Un frais est saisi en positif : il est déduit du revenu.' };
   if (/^achats\.\d+$/.test(path)) return { title: 'Année', f: [['annee', 'text', 'Année (ex : 2026)']], note: 'Supprimer l\'année supprime aussi toutes ses lignes.' };
   if (/^placements\.\w+\.virements$/.test(path)) return { title: 'Versements sur le compte', list: [['date', 'month', ''], ['montant', 'num', '€']] };
   return { title: 'Modifier', f: [] };
@@ -1262,9 +1296,9 @@ function sheetHtml() {
     <div class="btnrow">${editing.draft ? `<button class="btn" data-cancel>Annuler</button>` : canDel ? `<button class="btn danger" data-delete="${editing.path}">Supprimer</button>` : ''}<button class="btn pri grow" data-done>${editing.draft ? 'Ajouter' : 'Terminé'}</button></div></div></div>`;
 }
 
-const VIEWS = { accueil: ['Accueil', vAccueil], budget: ['Budget', vBudget], epargne: ['Épargne', vEpargne], placements: ['Placements', vPlacements], achats: ['Achats et ventes', vAchats], garanties: ['Garanties', vGaranties], simu: ['Emprunt', vSimu], reglages: ['Réglages', vReglages] };
+const VIEWS = { accueil: ['Accueil', vAccueil], budget: ['Budget', vBudget], epargne: ['Épargne', vEpargne], placements: ['Placements', vPlacements], achats: ['Achats et ventes', vAchats], garanties: ['Garanties', vGaranties], simu: ['Emprunt', vSimu], annexes: ['Revenus annexes', vAnnexes], reglages: ['Réglages', vReglages] };
 const TABS = [['accueil', 'home', 'Accueil'], ['budget', 'receipt', 'Budget'], ['epargne', 'wallet', 'Épargne'], ['placements', 'trend', 'Placements']];
-const EXTRA = [['achats', 'bag', 'Achats et ventes'], ['garanties', 'shield', 'Garanties'], ['simu', 'home', 'Emprunt'], ['reglages', 'sliders', 'Réglages']];
+const EXTRA = [['achats', 'bag', 'Achats et ventes'], ['annexes', 'music', 'Revenus annexes'], ['garanties', 'shield', 'Garanties'], ['simu', 'home', 'Emprunt'], ['reglages', 'sliders', 'Réglages']];
 let lastView = null;
 const isDesk = () => window.matchMedia('(min-width: 900px)').matches;
 /* PC : les blocs larges (bandeau, cartes de synthèse) vont en haut, les autres cartes se répartissent en colonnes */
@@ -1373,7 +1407,7 @@ window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: t
 let CTG_OPEN = LS.get('cc.ctg') === '1';
 let LIVE_ERR = {}, CHG = JSON.parse(LS.get('cc.chg') || '{}'), RELAY_POLL_MS = 2000, LAST_LIVE = 0, LIVE_MSG = '';
 const setLiveMsg = t => { LIVE_MSG = t; document.querySelectorAll('[data-live]').forEach(e => { e.textContent = t; }); };
-const APP_BUILD = '10122026-a';
+const APP_BUILD = '30122026-a';
 const errTxt = e => (e && e.message === 'Failed to fetch') ? 'connexion refusée par le navigateur (accès bloqué ou service hors ligne)' : (e && e.message) || 'échec';
 const allActifs = () => Object.values(S.placements).flatMap(p => Array.isArray(p) ? [] : (p.actifs || []));
 const allIsins = () => [...new Set(allActifs().map(a => a.isin).filter(Boolean))];
@@ -1542,7 +1576,8 @@ const NEW = {
   salaires: () => ({ label: '', montant: 0, who: 'a', imposable: true, netImposable: 0 }), quotidien: () => ({ label: '', montant: 0, who: '' }), loisirs: () => ({ label: '', montant: 0, who: '' }),
   garanties: () => ({ label: '', dateAchat: new Date().toISOString().slice(0, 10), duree: 24, who: '', note: '', lien: '', achat: '' }),
   vacances: () => ({ label: '', montant: 0 }), virements: () => ({ label: '', montant: 0 }), comptes: () => ({ label: '', banque: '', who: 'a', montant: 0 }),
-  'interets.lignes': () => ({ label: '', who: 'a', v: {} }), 'placements.objets': () => ({ label: '', grammes: 0, titre: 1 })
+  'interets.lignes': () => ({ label: '', who: 'a', v: {} }), 'placements.objets': () => ({ label: '', grammes: 0, titre: 1 }),
+  'annexes.lignes': () => ({ type: 'concert', date: thisMonth(), noDate: false, label: '', org: '', tag: '', montant: 0, who: an })
 };
 const sortAchats = () => S.achats.sort((a, b) => (parseInt(a.annee) || 9999) - (parseInt(b.annee) || 9999));
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -1578,6 +1613,7 @@ document.addEventListener('change', e => {
   if (e.target.dataset && e.target.dataset.act === 'showsecrets') { showSecrets = e.target.checked; render(); return; }
   if (e.target.dataset && e.target.dataset.act === 'door') { LS.set('cc.door', e.target.checked ? '1' : '0'); return; }
   if (e.target.dataset && e.target.dataset.act === 'import') importFile(e.target.files[0]);
+  if (e.target.dataset && e.target.dataset.annimp !== undefined) importAnnexes(e.target.files[0], an);
 });
 
 /* ---------- Une nouvelle ligne n'est créée que par « Terminé » (et seulement si quelque chose est renseigné) ---------- */
@@ -1745,6 +1781,8 @@ document.addEventListener('click', async e => {
   if (d.edit) { const o = get(S, d.edit); editing = { path: d.edit, pru0: o && o.pru }; render(); return; }
   if ('ctg' in d) { CTG_OPEN = !CTG_OPEN; LS.set('cc.ctg', CTG_OPEN ? '1' : '0'); fitCours(); const g = document.querySelector('.ctg'); if (g) g.closest('.cours').scrollIntoView({ block: 'nearest' }); return; }
   if (d.ef) { ef = d.ef; LS.set('cc.ef', ef); render(); window.scrollTo(0, 0); return; }
+  if (d.an) { an = d.an; LS.set('cc.an', an); render(); window.scrollTo(0, 0); return; }
+  if (d.act === 'annb') { S.annexes.b = true; an = 'b'; LS.set('cc.an', an); commit(); return; }
   if (d.pf) { pf = d.pf; LS.set('cc.pf', pf); render(); window.scrollTo(0, 0); buyPopup(); return; }
   if (d.bmode) { bmode = d.bmode; LS.set('cc.bmode', bmode); render(); window.scrollTo(0, 0); return; }
   if (d.gview !== undefined) { const k = +d.gview; closeEditing(true); view = 'garanties'; editing = { path: 'garanties.' + k }; render(); window.scrollTo(0, 0); return; }
@@ -1780,6 +1818,16 @@ document.addEventListener('click', async e => {
   if (d.act === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'comptes-couple_donnees_' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); return; }
   if (d.act === 'reset') { if (confirm('Effacer les données de cet appareil ?')) { LS.del('cc.state'); LS.del('cc.meta'); S = EMPTY_STATE(); meta = { sha: '', dirty: false, at: '' }; R = recalc(); render(); } return; }
 });
+async function importAnnexes(f, who) {
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text()), ls = (Array.isArray(j) ? j : j.lignes);
+    if (!Array.isArray(ls) || !ls.length) throw new Error('aucune ligne trouvée');
+    const ok = ls.filter(l => ANN_TYPES.some(t => t[0] === l.type));
+    ok.forEach(l => S.annexes.lignes.push({ type: l.type, date: l.date || '', noDate: !l.date, label: l.label || '', org: l.org || '', tag: l.tag || '', montant: num(l.montant), who: l.who || who }));
+    commit(); toast(ok.length + ' lignes importées');
+  } catch (e) { toast('Import impossible : ' + e.message); }
+}
 async function importFile(f) {
   if (!f) return;
   try {
