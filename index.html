@@ -457,7 +457,8 @@ function calc(S, now = new Date(), cours = null, quotes = null) {
     moisVac = (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()) + now.getDate() / 30;
   }
   R.vacMois = moisVac; R.vacMoy = moisVac > 0 ? R.vacTotal / moisVac : 0;
-  const lig = l => l.auto === 'vacances' ? R.vacMoy : num(l.montant);
+  R.voit = cfg.voiture && num(cfg.voiture.moy) > 0 ? num(cfg.voiture.moy) : null;                  // coût mensuel lu depuis la voiture (null : jamais lu, on garde le montant saisi)
+  const lig = l => l.auto === 'vacances' ? R.vacMoy : l.voiture && R.voit !== null ? R.voit : num(l.montant);
   // --- Dépenses
   const split = list => {
     const t = { tot: 0, a: 0, b: 0, commun: 0 };
@@ -661,6 +662,50 @@ async function push(force) {
 }
 let pushTimer = null;
 function schedulePush() { if (!cfgOK()) return; clearTimeout(pushTimer); pushTimer = setTimeout(() => push(), 1800); }
+/* ---------- Coût mensuel de la voiture, lu sur le Raspberry (une fois par jour, à l'ouverture) ----------
+   La clé reste dans le stockage de cet appareil (cc.vkey) : jamais dans S (donc ni export ni synchro), ni dans CFG (donc pas dans le QR de partage).
+   Seul le résultat (S.settings.voiture) est enregistré avec les données chiffrées. */
+let VOIT_MSG = '', voitBusy = false, voitTry = 0;
+const voitDay = d => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const voitLines = () => [...S.quotidien, ...S.loisirs].filter(l => l.voiture);
+const voitProposable = () => !voitLines().length && !!(S.settings.voiture || S.settings.voitureUrl);
+const voitNote = () => S.settings.voiture && R.voit !== null ? 'estimation du ' + voitDay(S.settings.voiture.maj) : 'pas encore lu, montant saisi';
+function voitDetail() {
+  const v = S.settings.voiture; if (!v || R.voit === null) return 'Pas encore de valeur lue : le montant saisi à la main est utilisé.';
+  const m = (v.mois || [])[(v.mois || []).length - 1];
+  return `Estimation du ${voitDay(v.maj)} : ${eur(R.voit, 2)} par mois (essence + électricité), moyenne sur ${v.nb} mois.${m ? ` Dernier mois complet : ${MOIS_C[+m.mois.slice(5, 7) - 1]} ${m.mois.slice(0, 4)}, ${eur(m.total, 2)}.` : ''}`;
+}
+async function voitLire(force) {
+  const key = LS.get('cc.vkey') || '', url = (S.settings.voitureUrl || '').trim(), today = new Date().toLocaleDateString('sv-SE');
+  if (!key || !url) { if (force) { VOIT_MSG = !url ? 'Il manque l\'adresse.' : 'Il manque la clé sur cet appareil.'; render(); } return; }
+  if (voitBusy || (!force && (LS.get('cc.vday') === today || Date.now() - voitTry < 15 * 60000 || sync.state === 'conflict' || sync.state === 'err'))) return;                                    // données pas à jour : on n'écrit rien, pour ne pas créer de conflit
+  if (!/^https:\/\//i.test(url)) { VOIT_MSG = 'L\'adresse doit commencer par https://'; if (force) render(); return; }              // la clé ne part jamais en clair
+  voitBusy = true; voitTry = Date.now(); if (force) { VOIT_MSG = 'Lecture en cours…'; render(); }
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 12000);
+  try {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: ac.signal });
+    if (r.status === 401) throw new Error('Clé refusée : vérifie-la ci-dessus.');
+    if (r.status === 503) throw new Error('Le Raspberry n\'est pas prêt. Nouvel essai à la prochaine ouverture.');
+    if (!r.ok) throw new Error('Réponse inattendue du Raspberry (' + r.status + ').');
+    const j = await r.json().catch(() => null), moy = j && j.moyenne_12_mois;
+    if (typeof moy !== 'number' || !(moy > 0) || isNaN(new Date(j.calcule_le))) throw new Error('Réponse du Raspberry illisible.');
+    const mois = (Array.isArray(j.mois) ? j.mois : []).filter(m => m && m.complet === true && /^\d{4}-\d{2}$/.test(m.mois)).sort((a, b) => a.mois.localeCompare(b.mois)).slice(-12).map(m => ({ mois: m.mois, km: num(m.km), total: num(m.total) }));
+    for (let i = 0; sync.state === 'busy' && i < 40; i++) await new Promise(r => setTimeout(r, 250));      // jamais pendant une synchro
+    const old = S.settings.voiture, v = { nom: String(j.vehicule || '').slice(0, 60), moy, nb: num(j.mois_moyennes), maj: j.calcule_le, mois };
+    LS.set('cc.vday', today); VOIT_MSG = '';
+    if (JSON.stringify(old) !== JSON.stringify(v)) { S.settings.voiture = v; R = recalc(); meta.dirty = true; saveLocal(); if (cfgOK() && sync.state !== 'conflict') { setSync('dirty'); schedulePush(); } }
+  } catch (e) { VOIT_MSG = e.name === 'AbortError' || e instanceof TypeError ? 'Raspberry injoignable. Nouvel essai à la prochaine ouverture.' : e.message; }
+  clearTimeout(to); voitBusy = false;
+  if (force) { render(); if (!VOIT_MSG) toast('Coût de la voiture à jour'); } else idleRender();
+}
+function voitReglages() {
+  const v = S.settings.voiture, L = voitLines();
+  return sec('Voiture', `<div class="form">${field('Adresse du Raspberry', fld('settings.voitureUrl', S.settings.voitureUrl || '', { t: 'text', ph: 'https://…/api/budget_508' }))}${field('Clé (reste sur cet appareil)', fld('local.vkey', LS.get('cc.vkey') || '', { t: 'text', pw: true }))}</div>
+    ${v ? kv(esc(v.nom || 'Voiture'), eur(num(v.moy), 2) + '/mois') + kv('Estimation du', voitDay(v.maj)) : ''}
+    ${VOIT_MSG ? `<p class="hint">${esc(VOIT_MSG)}${v ? ' La dernière valeur est gardée.' : ''}</p>` : ''}
+    ${v && !L.length ? `<div class="warnbox"><b>Pas encore compté dans le budget.</b> Va dans Budget → Détails, touche ta ligne carburant et coche « Montant lu depuis la voiture ».</div>` : ''}
+    <div class="btnrow"><button class="btn pri" data-act="voitlire">Lire maintenant</button></div>`, '', '', 'Essence + électricité, sans assurance, entretien ni crédit.\nLu une fois par jour à l\'ouverture. Si le Raspberry ne répond pas, la dernière valeur reste affichée.\nLa clé n\'est ni synchronisée, ni exportée, ni mise dans le QR de partage : un seul appareil avec la clé suffit.');
+}
 function commit() { R = recalc(); if (!(editing && editing.draft)) { meta.dirty = true; saveLocal(); if (cfgOK() && sync.state !== 'conflict') { setSync('dirty'); schedulePush(); } } renderKeepFocus(); }   // une ligne en cours de création n'est ni enregistrée ni synchronisée
 
 
@@ -831,10 +876,10 @@ function vBudget() {
 }
 function vBudgetTableau() {
   if (!S.salaires.length) return `<section class="sec empty"><p>Ajoute d'abord les salaires dans « Détails ».</p></section>`;
-  const lig = l => l.auto === 'vacances' ? R.vacMoy : num(l.montant);
+  const lig = l => l.auto === 'vacances' ? R.vacMoy : l.voiture && R.voit !== null ? R.voit : num(l.montant);
   const who = t => t.who === 'a' || t.who === 'b' ? (S.settings.payeCouple ? 'Pour ' + N(t.who) + ', payé par le couple (prorata des salaires)' : 'Payé par ' + N(t.who)) : `Commun : ${N('a')} ${eur(t.v * R.ratio.a)} · ${N('b')} ${eur(t.v * R.ratio.b)} (au prorata des salaires)`;
-  const top = [...S.quotidien.map(l => ({ l: l.label, v: lig(l), c: '#4a6fa5', cat: 'Quotidien', who: l.who })), ...S.loisirs.map(l => ({ l: l.label, v: lig(l), c: '#4f9a94', cat: 'Loisirs', who: l.who }))]
-    .filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8).map(t => ({ ...t, tip: `${t.l} : ${eur(t.v)} par mois = ${pc(t.v / R.net, 1)} du net.\n${t.cat}. ${who(t)}` }));
+  const top = [...S.quotidien.map(l => ({ l: l.label, v: lig(l), c: '#4a6fa5', cat: 'Quotidien', who: l.who, vo: l.voiture })), ...S.loisirs.map(l => ({ l: l.label, v: lig(l), c: '#4f9a94', cat: 'Loisirs', who: l.who, vo: l.voiture }))]
+    .filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8).map(t => ({ ...t, tip: `${t.l} : ${eur(t.v)} par mois = ${pc(t.v / R.net, 1)} du net.\n${t.cat}. ${who(t)}${t.vo ? '\n' + voitNote() : ''}` }));
   const v = S.virements.map(x => `<div class="vr"><span>${esc(x.label || '–')}</span><b class="ca">${eur(num(x.montant) * R.ratio.a)}</b><b class="cb">${eur(num(x.montant) * R.ratio.b)}</b></div>`).join('');
   const salc = k => `<div class="salc p${k}"><h3>${esc(N(k))}</h3><div class="sbig">${eur(R.part[k])}<small> net / mois</small></div>
     <div class="sl">${S.salaires.filter(s => s.who === k).map(s => `<div><span>${esc(s.label || '–')}</span><b>${eur(num(s.montant))}</b></div>`).join('')}</div>
@@ -851,8 +896,8 @@ function vBudgetTableau() {
   ${sec('Virements vers le compte commun', `<div class="vr vh"><span></span><b class="ca">${esc(N('a'))}</b><b class="cb">${esc(N('b'))}</b></div>${v}<div class="vr vt"><span>Total</span><b class="ca">${eur(R.virements.a)}</b><b class="cb">${eur(R.virements.b)}</b></div>`, eur(R.virementsTot), '', 'Chaque virement est réparti au prorata des salaires nets.')}`;
 }
 function vBudgetSaisie() {
-  const lig = l => l.auto === 'vacances' ? R.vacMoy : num(l.montant);
-  const list = (key, icon) => S[key].map((l, i) => row(`${key}.${i}`, icon, l.label, chip(l.who) + (l.auto ? ' auto' : ''), eur(lig(l)))).join('');
+  const lig = l => l.auto === 'vacances' ? R.vacMoy : l.voiture && R.voit !== null ? R.voit : num(l.montant);
+  const list = (key, icon) => S[key].map((l, i) => row(`${key}.${i}`, icon, l.label, chip(l.who) + (l.auto ? ' auto' : '') + (l.voiture ? ' ' + esc(voitNote()) : ''), eur(lig(l)))).join('');
   const sal = S.salaires.map((s, i) => row(`salaires.${i}`, 'briefcase', s.label, chip(s.who) + (s.imposable ? (num(s.netImposable) > 0 ? ' · imposable sur ' + eur(num(s.netImposable)) : ' imposable') : ''), eur(num(s.montant)))).join('');
   const imp = ['a', 'b'].map(k => `<div class="inl"><span>Taux d'impôt ${nm(k)}</span>${fld(`settings.impotTaux.${k}`, S.settings.impotTaux[k], { t: 'pct' })}<em>= ${eur(R.impots[k])}</em></div>`).join('');
   return `
@@ -1205,6 +1250,7 @@ function vReglages() {
   ${sec('Cours automatiques', `${kv('Dernière mise à jour des cours', LS.get('cc.etfdate') ? fmtDT(LS.get('cc.etfdate')) : 'aucun')}${kv('ETF et ETC à jour', Object.keys(ETFQ).length + ' / ' + allIsins().length)}${kv('Or et argent', METALS.date ? fmtDT(METALS.date) : '–')}${kv('Crypto', CRYPTO.date ? fmtDT(CRYPTO.date) : '–')}
     ${Object.entries(LIVE_ERR).filter(([, m]) => m).map(([k, m]) => `<div class="mst neg"><b>${k}</b> : ${esc(m)}</div>`).join('')}
     <div class="btnrow"><button class="btn pri" data-act="metals">Actualiser maintenant</button></div>`, '', '', 'Quand l\'appli est ouverte, elle lance une mise à jour dès que les cours ont plus de 15 minutes : en séance, et 24 h/24 si tu as un compte crypto (sinon 1 heure la nuit et le week-end). Un petit programme de ton dépôt GitHub privé (workflow « Actualisation des cours ») les récupère : ETF et ETC via Boursorama puis Börse Frankfurt, or et argent via xaus, crypto via Kraken. Le planning automatique de GitHub sert de renfort, sans garantie. Le bouton lance une mise à jour immédiate si ton jeton a le droit « Actions ».')}
+  ${voitReglages()}
   ${sec('Cours de secours', `<div class="grid3"><label>Or €/once${fld('settings.cours.orOnce', s.cours.orOnce)}</label><label>Argent €/once${fld('settings.cours.argentOnce', s.cours.argentOnce)}</label><label>Date${fld('settings.cours.date', s.cours.date, { t: 'date' })}</label></div><div class="inl"><span>Coefficient de revente or</span>${fld('settings.reventeOr', s.reventeOr, { t: 'pct' })}</div>`, '', '', 'Ces valeurs ne servent que si la mise à jour automatique des cours est injoignable.')}
   ${sec('Prénoms et fiscalité', `<div class="grid3"><label>Prénom 1${fld('settings.noms.a', s.noms.a, { t: 'text' })}</label><label>Prénom 2${fld('settings.noms.b', s.noms.b, { t: 'text' })}</label></div>
     <div class="grid3"><label>Après impôt PEA${fld('settings.taxes.pea', s.taxes.pea, { t: 'pct' })}</label><label>Après impôt AV${fld('settings.taxes.av', s.taxes.av, { t: 'pct' })}</label><label>Après impôt CTO${fld('settings.taxes.cto', s.taxes.cto, { t: 'pct' })}</label></div>`, '', '', 'Part qui reste après impôt (82,8 % = 17,2 % prélevés). Ces taux étaient écrits en dur dans l\'Excel : à valider.')}
@@ -1290,7 +1336,7 @@ function specFor(path) {
   let m;
   if (/^salaires\.\d+$/.test(path)) return { title: 'Salaire', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Net payé par mois (€)'], who(false), ['imposable', 'chk', 'Soumis au calcul d\'impôt'], ['netImposable', 'num', 'Net imposable par mois (€) — fiche de paie. Vide = net + 3,6 % (cas standard)']] };
   const cur = () => get(S, editing && editing.specPath === path ? editing.path : path);
-  if (/^(quotidien|loisirs)\.\d+$/.test(path)) { const o = cur(); return { title: 'Dépense', f: [['label', 'text', 'Libellé'], ...(o.auto ? [] : [['montant', 'num', 'Montant mensuel (€)']]), who(true)], note: o.auto ? 'Le montant est calculé depuis les vacances.' : '' }; }
+  if (/^(quotidien|loisirs)\.\d+$/.test(path)) { const o = cur(); return { title: 'Dépense', f: [['label', 'text', 'Libellé'], ...(o.auto || (o.voiture && R.voit !== null) ? [] : [['montant', 'num', 'Montant mensuel (€)']]), who(true), ...(!o.auto && (o.voiture || voitProposable()) ? [['voiture', 'chk', 'Montant lu depuis la voiture']] : [])], note: o.auto ? 'Le montant est calculé depuis les vacances.' : o.voiture ? voitDetail() : '' }; }
   if (/^garanties\.\d+$/.test(path)) return { title: 'Garantie', f: [['label', 'text', 'Objet'], ['dateAchat', 'date', 'Date d\'achat'], ['duree', 'num', 'Durée de la garantie (mois, ex : 24 = 2 ans)'], who(true), ['note', 'text', 'Magasin, n° de série… (facultatif)'], ['lien', 'text', 'Lien de la facture (OneDrive…, facultatif)']], link: 'lien', gar: true };
   if (/^vacances\.\d+$/.test(path)) return { title: 'Séjour', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Coût (€)']] };
   if (/^virements\.\d+$/.test(path)) return { title: 'Virement', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Montant total (€)']], note: 'Réparti au prorata des salaires nets.' };
@@ -1458,7 +1504,7 @@ window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: t
 let CTG_OPEN = LS.get('cc.ctg') === '1';
 let LIVE_ERR = {}, CHG = JSON.parse(LS.get('cc.chg') || '{}'), RELAY_POLL_MS = 2000, LAST_LIVE = 0, LIVE_MSG = '';
 const setLiveMsg = t => { LIVE_MSG = t; document.querySelectorAll('[data-live]').forEach(e => { e.textContent = t; }); };
-const APP_BUILD = '30122026-f';
+const APP_BUILD = '02012027-a';
 const errTxt = e => (e && e.message === 'Failed to fetch') ? 'connexion refusée par le navigateur (accès bloqué ou service hors ligne)' : (e && e.message) || 'échec';
 const allActifs = () => Object.values(S.placements).flatMap(p => Array.isArray(p) ? [] : (p.actifs || []));
 const allIsins = () => [...new Set(allActifs().map(a => a.isin).filter(Boolean))];
@@ -1657,6 +1703,8 @@ document.addEventListener('change', e => {
     const p = el.dataset.p, t = el.dataset.t; let v;
     if (t === 'chk') v = el.checked; else if (t === 'sel' || t === 'text' || t === 'month' || t === 'date') v = el.value;
     else if (t === 'pct') v = num(el.value) / 100; else v = el.value.trim() === '' ? '' : num(el.value);
+    if (p === 'local.vkey') { const k = v.trim().replace(/^Bearer\s+/i, ''); k ? LS.set('cc.vkey', k) : LS.del('cc.vkey'); LS.del('cc.vday'); voitTry = 0; render(); return; }          // jamais dans S ni CFG
+    if (p === 'settings.voitureUrl') { LS.del('cc.vday'); voitTry = 0; v = v.trim(); }
     if (p.startsWith('cfg.')) { CFG[p.slice(4)] = v; LS.set('cc.cfg', JSON.stringify(CFG)); render(); return; }
     set(S, p, v);
     if (/\.noDate$/.test(p) && !v) { const o = get(S, p.replace(/\.noDate$/, '')); if (!o.date) o.date = thisMonth(); }
@@ -1841,6 +1889,7 @@ document.addEventListener('click', async e => {
   if (d.anren) { dlg = { type: 'anren', from: d.anren, v: d.anren }; render(); return; }
   if (d.act === 'anren') { annRename(); return; }
   if ('closeDlg' in d) { dlg = null; render(); return; }
+  if (d.act === 'voitlire') { voitLire(true); return; }
   if (d.act === 'annoff') { S.annexes.b = false; an = 'a'; LS.set('cc.an', an); AN_OPEN = null; commit(); return; }
   if (d.act === 'annb') { S.annexes.b = true; an = 'b'; LS.set('cc.an', an); AN_OPEN = null; commit(); window.scrollTo(0, 0); return; }
   if (d.pf) { pf = d.pf; LS.set('cc.pf', pf); render(); window.scrollTo(0, 0); buyPopup(); return; }
@@ -1876,7 +1925,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'keeplocal') { await push(true); render(); return; }
   if (d.act === 'keepremote') { meta.dirty = false; meta.sha = ''; await pull(false); render(); return; }
   if (d.act === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'comptes-couple_donnees_' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); return; }
-  if (d.act === 'reset') { if (confirm('Effacer les données de cet appareil ?')) { LS.del('cc.state'); LS.del('cc.meta'); S = EMPTY_STATE(); meta = { sha: '', dirty: false, at: '' }; R = recalc(); render(); } return; }
+  if (d.act === 'reset') { if (confirm('Effacer les données de cet appareil ?')) { LS.del('cc.state'); LS.del('cc.meta'); LS.del('cc.vkey'); LS.del('cc.vday'); VOIT_MSG = ''; S = EMPTY_STATE(); meta = { sha: '', dirty: false, at: '' }; R = recalc(); render(); } return; }
 });
 async function importAnnexes(f, who) {
   if (!f) return;
@@ -2071,11 +2120,11 @@ function checkShareHash() { const m = location.hash.match(/^#partage=(.+)$/); if
 checkShareHash(); window.addEventListener('hashchange', checkShareHash);
 fetchLive();
 { const ready = () => { if (!SYNC_READY) { SYNC_READY = true; buyPopup(); } };
-  if (cfgOK()) { Promise.race([pull(true), new Promise(r => setTimeout(r, 6000))]).then(ready, ready); } else ready(); }   // popup d'achat : seulement une fois les données de l'autre appareil reçues (6 s maxi)
+  if (cfgOK()) { const p0 = pull(true); p0.then(() => voitLire()); Promise.race([p0, new Promise(r => setTimeout(r, 6000))]).then(ready, ready); } else { ready(); voitLire(); } }   // popup d'achat : seulement une fois les données de l'autre appareil reçues (6 s maxi)
 window.addEventListener('online', () => { if (cfgOK()) pull(true); fetchLive(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (cfgOK() && !meta.dirty) pull(true);
+  (cfgOK() && !meta.dirty ? pull(true) : Promise.resolve()).then(() => voitLire());
   fetchLive();                                   // relit les cours (et lance une mise à jour s'ils sont trop vieux) dès qu'on revient sur l'appli
 });
 /* Si une version plus récente est en ligne, la page se recharge toute seule (pas au milieu d'une saisie, une fois par version et par 5 min) */
