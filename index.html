@@ -668,7 +668,8 @@ function schedulePush() { if (!cfgOK()) return; clearTimeout(pushTimer); pushTim
 let VOIT_MSG = '', voitBusy = false, voitTry = 0;
 const voitDay = d => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 const voitLines = () => [...S.quotidien, ...S.loisirs].filter(l => l.voiture);
-const voitProposable = () => !voitLines().length && !!(S.settings.voiture || S.settings.voitureUrl);
+const VOIT_MOTS = /\b(carburants?|essence|gas-?oil|gazole|diesel|super ?ethanol|ethanol|e85|e10|sp ?9[58]|gpl|recharges?|bornes?|voitures?|508)\b/;   // la case n'est proposée que sur ces lignes
+const voitProposable = l => VOIT_MOTS.test((l.label || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) && !voitLines().length && !!(S.settings.voiture || S.settings.voitureUrl);
 const voitNote = () => S.settings.voiture && R.voit !== null ? 'estimation du ' + voitDay(S.settings.voiture.maj) : 'pas encore lu, montant saisi';
 function voitDetail() {
   const v = S.settings.voiture; if (!v || R.voit === null) return 'Pas encore de valeur lue : le montant saisi à la main est utilisé.';
@@ -703,7 +704,7 @@ function voitReglages() {
   return sec('Voiture', `<div class="form">${field('Adresse du Raspberry', fld('settings.voitureUrl', S.settings.voitureUrl || '', { t: 'text', ph: 'https://…/api/budget_508' }))}${field('Clé (reste sur cet appareil)', fld('local.vkey', LS.get('cc.vkey') || '', { t: 'text', pw: true }))}</div>
     ${v ? kv(esc(v.nom || 'Voiture'), eur(num(v.moy), 2) + '/mois') + kv('Estimation du', voitDay(v.maj)) : ''}
     ${VOIT_MSG ? `<p class="hint">${esc(VOIT_MSG)}${v ? ' La dernière valeur est gardée.' : ''}</p>` : ''}
-    ${v && !L.length ? `<div class="warnbox"><b>Pas encore compté dans le budget.</b> Va dans Budget → Détails, touche ta ligne carburant et coche « Montant lu depuis la voiture ».</div>` : ''}
+    ${v && !L.length ? `<div class="warnbox"><b>Pas encore compté dans le budget.</b> Va dans Budget → Détails, touche ta ligne carburant et coche « Montant lu depuis la voiture ». La case apparaît si le nom contient carburant, essence, diesel, recharge, voiture…</div>` : ''}
     <div class="btnrow"><button class="btn pri" data-act="voitlire">Lire maintenant</button></div>`, '', '', 'Essence + électricité, sans assurance, entretien ni crédit.\nLu une fois par jour à l\'ouverture. Si le Raspberry ne répond pas, la dernière valeur reste affichée.\nLa clé n\'est ni synchronisée, ni exportée, ni mise dans le QR de partage : un seul appareil avec la clé suffit.');
 }
 function commit() { R = recalc(); if (!(editing && editing.draft)) { meta.dirty = true; saveLocal(); if (cfgOK() && sync.state !== 'conflict') { setSync('dirty'); schedulePush(); } } renderKeepFocus(); }   // une ligne en cours de création n'est ni enregistrée ni synchronisée
@@ -1336,7 +1337,7 @@ function specFor(path) {
   let m;
   if (/^salaires\.\d+$/.test(path)) return { title: 'Salaire', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Net payé par mois (€)'], who(false), ['imposable', 'chk', 'Soumis au calcul d\'impôt'], ['netImposable', 'num', 'Net imposable par mois (€) — fiche de paie. Vide = net + 3,6 % (cas standard)']] };
   const cur = () => get(S, editing && editing.specPath === path ? editing.path : path);
-  if (/^(quotidien|loisirs)\.\d+$/.test(path)) { const o = cur(); return { title: 'Dépense', f: [['label', 'text', 'Libellé'], ...(o.auto || (o.voiture && R.voit !== null) ? [] : [['montant', 'num', 'Montant mensuel (€)']]), who(true), ...(!o.auto && (o.voiture || voitProposable()) ? [['voiture', 'chk', 'Montant lu depuis la voiture']] : [])], note: o.auto ? 'Le montant est calculé depuis les vacances.' : o.voiture ? voitDetail() : '' }; }
+  if (/^(quotidien|loisirs)\.\d+$/.test(path)) { const o = cur(); return { title: 'Dépense', f: [['label', 'text', 'Libellé'], ...(o.auto || (o.voiture && R.voit !== null) ? [] : [['montant', 'num', 'Montant mensuel (€)']]), who(true), ...(!o.auto && (o.voiture || voitProposable(o)) ? [['voiture', 'chk', 'Montant lu depuis la voiture']] : [])], note: o.auto ? 'Le montant est calculé depuis les vacances.' : o.voiture ? voitDetail() : '' }; }
   if (/^garanties\.\d+$/.test(path)) return { title: 'Garantie', f: [['label', 'text', 'Objet'], ['dateAchat', 'date', 'Date d\'achat'], ['duree', 'num', 'Durée de la garantie (mois, ex : 24 = 2 ans)'], who(true), ['note', 'text', 'Magasin, n° de série… (facultatif)'], ['lien', 'text', 'Lien de la facture (OneDrive…, facultatif)']], link: 'lien', gar: true };
   if (/^vacances\.\d+$/.test(path)) return { title: 'Séjour', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Coût (€)']] };
   if (/^virements\.\d+$/.test(path)) return { title: 'Virement', f: [['label', 'text', 'Libellé'], ['montant', 'num', 'Montant total (€)']], note: 'Réparti au prorata des salaires nets.' };
@@ -1504,7 +1505,7 @@ window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: t
 let CTG_OPEN = LS.get('cc.ctg') === '1';
 let LIVE_ERR = {}, CHG = JSON.parse(LS.get('cc.chg') || '{}'), RELAY_POLL_MS = 2000, LAST_LIVE = 0, LIVE_MSG = '';
 const setLiveMsg = t => { LIVE_MSG = t; document.querySelectorAll('[data-live]').forEach(e => { e.textContent = t; }); };
-const APP_BUILD = '02012027-a';
+const APP_BUILD = '02012027-b';
 const errTxt = e => (e && e.message === 'Failed to fetch') ? 'connexion refusée par le navigateur (accès bloqué ou service hors ligne)' : (e && e.message) || 'échec';
 const allActifs = () => Object.values(S.placements).flatMap(p => Array.isArray(p) ? [] : (p.actifs || []));
 const allIsins = () => [...new Set(allActifs().map(a => a.isin).filter(Boolean))];
